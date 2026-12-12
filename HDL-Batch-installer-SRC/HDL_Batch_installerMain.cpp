@@ -27,6 +27,7 @@
 #include "hdl-dump-recodes.h"
 #include "gamename/parser.h" //includes both database & parser function
 #include "MD5Man.h"
+#include "include/DiscTag.h"
 #include "PFSShell.h"
 
 #include "xpm/cd.xpm"
@@ -57,6 +58,7 @@ int         OSD_HIDE;             //use or not -hide switch on installation comm
 wxString    DEFAULT_ISO_PATH;
 int         DMA;
 bool        LOAD_CUSTOM_ICONS;
+bool        DISC_TAG_FIRST;       //move a trailing "[Disc N]" tag to the front of long titles (see include/DiscTag.h)
 wxString    mountpoint;
 wxString    default_OPLPART;
 wxString    NBD_IP;
@@ -552,6 +554,7 @@ HDL_Batch_installerFrame::HDL_Batch_installerFrame(wxWindow* parent, wxLocale& l
     main_config->Read("Game_search/Default_iso_path", &CFG::DEFAULT_ISO_PATH, "C:\\");
     main_config->Read("Installation/Default_dma", &CFG::DMA, 7);
     main_config->Read("Installation/Custom_icons", &CFG::LOAD_CUSTOM_ICONS, true);
+    main_config->Read("Installation/Disc_tag_first", &CFG::DISC_TAG_FIRST, true);
     main_config->Read("FUSE/default_mountpoint", &CFG::mountpoint, "X");
     main_config->Read("FUSE/opl_partition", &CFG::default_OPLPART, "+OPL");
     main_config->Read("Installation/inform_unknown_ID", &CFG::SHARE_DATA, false);
@@ -568,6 +571,7 @@ HDL_Batch_installerFrame::HDL_Batch_installerFrame(wxWindow* parent, wxLocale& l
     cout <<"Default_iso_path="  << std::string(CFG::DEFAULT_ISO_PATH.mb_str())     <<endl;
     cout <<"Default DMA Mode="  << DMA_TABLE[CFG::DMA]                             <<endl;
     cout <<"Custom Icon Loader="<< CFG::LOAD_CUSTOM_ICONS                          <<endl;
+    cout <<"Disc tag first="    << CFG::DISC_TAG_FIRST                             <<endl;
     cout <<"Artwork URL="       << CFG_ARTURL                                      <<endl;
     cout <<"Game Title Database, "<<GAME_AMOUNT<<" ID's registered\n";
     COLOR(07)
@@ -958,6 +962,16 @@ void HDL_Batch_installerFrame::OninstallClick(wxCommandEvent& event)
         }
         while (title.EndsWith(' '))
             title.RemoveLast(1); //clean trailing whitespaces
+        if (CFG::DISC_TAG_FIRST)
+        {
+            ///long multi-disc titles lose their "[Disc N]" tag when the name is cut, so two discs end up with the same name
+            wxString retitled = wxString(MoveDiscTagToFront(title.ToStdWstring()));
+            if (retitled != title)
+            {
+                cout << "disc tag moved to the front: [" << std::string(title.mb_str()) << "] -> [" << std::string(retitled.mb_str()) << "]" << endl;
+                title = retitled;
+            }
+        }
         int DD = dma_choice->GetSelection();
         ///           hdl_dump    !disctype!   !hdlhdd!      "!title!"         "!filename!"  !gameid!       *u4             -hide
         //command1 = "HDL.EXE " + inject_mode + hddd + " \"" + title + "\" \"" + strr + "\" " + ELF + " " + DMA_TABLE[DD] + HIDE_SWITCH;
