@@ -90,6 +90,7 @@ jobs:
           - New CMake build with a CI build check (builds with MSYS2 UCRT64 and wxWidgets 3.2)
           - Windows 11 detection uses wxWidgets instead of the removed \`wmic\` tool
           - The Windows-only external commands (WGET.EXE, ping, cmd.exe, explorer.exe) are replaced with built-in code
+          - Long multi-disc titles keep their disc number: a title over 17 characters ending in \`[Disc 2]\` or \`(Disc 2)\` is stored as \`[Disc 2] Title\` so the number is not cut off (upstream issue #98). Turn it off with \`Disc_tag_first=false\` under \`[Installation]\` in \`Common/config.INI\`.
 
           **Install:** unzip the whole folder anywhere and run \`HDL-Batch-installer.exe\` as administrator.
 
