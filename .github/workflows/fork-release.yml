@@ -1,0 +1,111 @@
+name: Fork pre-release
+
+# Builds the program from source on a Windows runner, packages it with the tools from the
+# Release/ folder (HDL.EXE, boot.kelf, Common/, Lang/ ...) plus the runtime DLLs it needs,
+# and publishes a GitHub pre-release with a SHA-256 checksum file.
+#
+# Trigger: push a tag such as v3.7.0.3-matrix1, or run it by hand (workflow_dispatch) with a tag name.
+
+on:
+  push:
+    tags: [ 'v*-matrix*' ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create, e.g. v3.7.0.3-matrix1'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish (Windows x64, MSYS2 UCRT64, wxWidgets 3.2)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-wxwidgets3.2-msw
+            zip
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Assemble package
+        run: |
+          set -e
+          PKG="HDL-Batch-installer-${TAG}-win-x64"
+          mkdir -p "dist/$PKG"
+          # Tools, language files and docs from the repository's Release folder.
+          # The old pre-built exe, libps2hdd.dll and the old TDM-GCC wxWidgets DLLs are replaced
+          # by the ones built here.
+          cp -r Release/. "dist/$PKG/"
+          rm -f "dist/$PKG/HDL-Batch-installer.exe" "dist/$PKG/libps2hdd.dll" \
+                "dist/$PKG"/wxbase32u_gcc1030TDM_x64.dll "dist/$PKG"/wxmsw32u_core_gcc1030TDM_x64.dll
+          cp build/HDL-Batch-installer.exe build/libps2hdd.dll "dist/$PKG/"
+          # Runtime DLLs the new build links against (found with ldd, taken from the UCRT64 tree)
+          for f in build/HDL-Batch-installer.exe build/libps2hdd.dll; do
+            ldd "$f" | awk '/ucrt64/ {print $3}' ; done | sort -u > dlls.txt
+          cat dlls.txt
+          while read -r dll; do cp "$dll" "dist/$PKG/"; done < dlls.txt
+          ls -la "dist/$PKG"
+
+      - name: Zip and checksum
+        run: |
+          set -e
+          cd dist
+          PKG="HDL-Batch-installer-${TAG}-win-x64"
+          zip -r "$PKG.zip" "$PKG"
+          sha256sum "$PKG.zip" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Write release notes
+        run: |
+          cat > notes.md <<EOF
+          # HDL Batch Installer ${TAG} (fork pre-release)
+
+          Unofficial build of the MatRIXTEaM-code fork of [israpps/HDL-Batch-installer](https://github.com/israpps/HDL-Batch-installer),
+          built from source by GitHub Actions. It is a pre-release: please test on a spare drive first.
+
+          **Changes compared with upstream v3.7.0 Revision 3**
+          - New CMake build with a CI build check (builds with MSYS2 UCRT64 and wxWidgets 3.2)
+          - Windows 11 detection uses wxWidgets instead of the removed \`wmic\` tool
+          - The Windows-only external commands (WGET.EXE, ping, cmd.exe, explorer.exe) are replaced with built-in code
+
+          **Install:** unzip the whole folder anywhere and run \`HDL-Batch-installer.exe\` as administrator.
+
+          **Windows warnings:** the exe is not code-signed, so SmartScreen may warn you. Check the download against
+          \`SHA256SUMS.txt\` (in PowerShell: \`Get-FileHash <zip>\`).
+
+          If a problem also happens with the official build, report it on the
+          [upstream tracker](https://github.com/israpps/HDL-Batch-installer/issues).
+          EOF
+
+      - name: Publish pre-release
+        shell: bash
+        run: |
+          set -e
+          PKG="HDL-Batch-installer-${TAG}-win-x64"
+          gh release create "$TAG" "dist/$PKG.zip" dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "HDL Batch Installer $TAG (fork pre-release)" \
+            --notes-file notes.md --prerelease
